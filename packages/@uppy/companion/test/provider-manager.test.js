@@ -190,6 +190,84 @@ describe('Test Provider options', () => {
   })
 })
 
+describe('Test Provider scope and customParams overrides', () => {
+  beforeEach(() => {
+    setDefaultEnv()
+    grantConfig = GrantConfig()
+    companionOptions = getCompanionOptions()
+  })
+
+  test('replaces the default OAuth scope (googledrive) when an array is supplied', () => {
+    companionOptions.providerOptions.drive.scope = [
+      'https://www.googleapis.com/auth/drive.file',
+    ]
+
+    providerManager.addProviderOptions(
+      companionOptions,
+      grantConfig,
+      getOauthProvider,
+    )
+
+    expect(grantConfig.googledrive.scope).toEqual([
+      'https://www.googleapis.com/auth/drive.file',
+    ])
+  })
+
+  test('overrides scope set by getExtraGrantConfig (instagram)', () => {
+    // Instagram's provider class returns
+    // `{ scope: ['user_profile', 'user_media'] }` from `getExtraGrantConfig()`.
+    // A user-supplied scope must win.
+    companionOptions.providerOptions.instagram.scope = ['user_profile']
+
+    providerManager.addProviderOptions(
+      companionOptions,
+      grantConfig,
+      getOauthProvider,
+    )
+
+    expect(grantConfig.instagram.scope).toEqual(['user_profile'])
+  })
+
+  test('merges customParams over the provider defaults (googledrive)', () => {
+    companionOptions.providerOptions.drive.customParams = {
+      login_hint: 'user@example.com',
+      // Override one default field; the others should remain.
+      prompt: 'select_account',
+    }
+
+    providerManager.addProviderOptions(
+      companionOptions,
+      grantConfig,
+      getOauthProvider,
+    )
+
+    expect(grantConfig.googledrive.custom_params).toEqual({
+      access_type: 'offline',
+      prompt: 'select_account',
+      login_hint: 'user@example.com',
+    })
+  })
+
+  test('ignores non-array scope and non-object customParams', () => {
+    companionOptions.providerOptions.drive.scope = 'drive.file'
+    companionOptions.providerOptions.drive.customParams = 'not-an-object'
+
+    providerManager.addProviderOptions(
+      companionOptions,
+      grantConfig,
+      getOauthProvider,
+    )
+
+    expect(grantConfig.googledrive.scope).toEqual([
+      'https://www.googleapis.com/auth/drive.readonly',
+    ])
+    expect(grantConfig.googledrive.custom_params).toEqual({
+      access_type: 'offline',
+      prompt: 'consent',
+    })
+  })
+})
+
 describe('Test Custom Provider options', () => {
   test('adds custom provider options', () => {
     const providers = providerManager.getDefaultProviders()

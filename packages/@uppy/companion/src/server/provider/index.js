@@ -172,6 +172,24 @@ export function addProviderOptions(
       const provider = getDefaultProviders()[providerName]
       Object.assign(grantConfig[oauthProvider], provider.getExtraGrantConfig())
 
+      // Allow operators to narrow or replace OAuth scopes and append custom
+      // params per provider. Runs after `getExtraGrantConfig()` so values
+      // supplied here win against provider-class defaults
+      // (e.g. Instagram's hardcoded `scope`).
+      if (Array.isArray(providerOptions[providerName].scope)) {
+        grantConfig[oauthProvider].scope = providerOptions[providerName].scope
+      }
+      if (
+        providerOptions[providerName].customParams &&
+        typeof providerOptions[providerName].customParams === 'object' &&
+        !Array.isArray(providerOptions[providerName].customParams)
+      ) {
+        grantConfig[oauthProvider].custom_params = {
+          ...grantConfig[oauthProvider].custom_params,
+          ...providerOptions[providerName].customParams,
+        }
+      }
+
       // override grant.js redirect uri with companion's custom redirect url
       const isExternal = !!server.implicitPath
       const redirectPath = getRedirectPath(providerName)
