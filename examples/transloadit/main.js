@@ -1,6 +1,7 @@
 import Uppy from '@uppy/core'
 import Dashboard from '@uppy/dashboard'
 import Form from '@uppy/form'
+import GoldenRetriever from '@uppy/golden-retriever'
 import ImageEditor from '@uppy/image-editor'
 import RemoteSources from '@uppy/remote-sources'
 import Transloadit, { COMPANION_URL } from '@uppy/transloadit'
@@ -119,9 +120,6 @@ window.formUppyWithDashboard = formUppyWithDashboard
 const dashboard = new Uppy({
   debug: true,
   autoProceed: false,
-  restrictions: {
-    allowedFileTypes: ['.png'],
-  },
 })
   .use(Dashboard, {
     inline: true,
@@ -140,6 +138,7 @@ const dashboard = new Uppy({
       },
     },
   })
+  .use(GoldenRetriever)
 
 window.dashboard = dashboard
 

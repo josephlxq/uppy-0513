@@ -26,7 +26,9 @@ import AssemblyWatcher from './AssemblyWatcher.js'
 import Client, { type AssemblyError } from './Client.js'
 import locale from './locale.js'
 
-export type AssemblyResponse = AssemblyStatus
+export type AssemblyResponse = AssemblyStatus & {
+  execution_progress?: number
+}
 export type AssemblyFile = AssemblyStatusUpload
 export type AssemblyResult = AssemblyStatusResult & { localId: string | null }
 export type AssemblyParameters = AssemblyInstructionsInput
@@ -79,6 +81,7 @@ type TransloaditState = {
     string,
     { assembly: string; id: string; uploadedFile: AssemblyFile }
   >
+  assemblyStatus: AssemblyResponse | undefined
   results: Array<{
     result: AssemblyResult
     stepName: string
@@ -504,6 +507,16 @@ export default class Transloadit<
   #handleAssemblyStatusUpdate = (
     assemblyResponse: AssemblyResponse | undefined,
   ) => {
+    /**
+     * Note: We only Set a defined assemblyResponse into uppyState. Clearing plugin state is handled
+     * explicitly by `#prepareUpload` (new upload) and `#cancelAssembly` / `#onError`
+     * (user-initiated teardown). Otherwise the `this.assembly = undefined` cleanup
+     * in `#afterUpload`'s finally would wipe the final completed status from the
+     * UI right after upload completes.
+     */
+    if (assemblyResponse != null) {
+      this.setPluginState({ assemblyStatus: assemblyResponse })
+    }
     this.uppy.emit('restore:plugin-data-changed', {
       [this.id]: assemblyResponse ? { assemblyResponse } : undefined,
     })
@@ -637,6 +650,7 @@ export default class Transloadit<
     // TODO bubble this through AssemblyWatcher so its event handlers can clean up correctly
     this.uppy.emit('transloadit:assembly-cancelled', assembly)
     this.assembly = undefined
+    this.setPluginState({ assemblyStatus: undefined })
   }
 
   /**
@@ -650,6 +664,10 @@ export default class Transloadit<
         this.uppy.log(err)
       }
     }
+    // Always clear the cached Assembly status
+    // this.assembly was already set undefined by `#afterUpload` finally block
+    this.setPluginState({ assemblyStatus: undefined })
+
     // Reset allowNewUpload when upload is cancelled
     this.uppy.setState({ allowNewUpload: true })
   }
@@ -824,6 +842,10 @@ export default class Transloadit<
     // TODO we should rewrite to instead infer allowNewUpload based on upload state
     this.uppy.setState({ allowNewUpload: false })
 
+    // Clear any previous Assembly's status so the UI doesn't show stale results
+    // from a prior run. The new status will be written on the next status event.
+    this.setPluginState({ assemblyStatus: undefined })
+
     const assemblyOptions = (
       typeof this.opts.assemblyOptions === 'function'
         ? await this.opts.assemblyOptions()
@@ -836,6 +858,16 @@ export default class Transloadit<
     validateParams(assemblyOptions.params)
 
     try {
+      // `this.assembly` is normally cleared by `#afterUpload`'s `finally`,
+      // but `#afterUpload` only runs as part of `#runUpload`. The post-restore
+      // SSE-only completion path bypasses `#runUpload`, so a completed
+      // `this.assembly` can linger. Without this guard the `??` below would
+      // reuse it, `#attachAssemblyMetadata` wouldn't run for the new file,
+      // and tus would throw "neither an endpoint or an upload URL is provided"
+      if (this.assembly?.status?.ok === 'ASSEMBLY_COMPLETED') {
+        this.assembly = undefined
+      }
+
       const assembly =
         // this.assembly can already be defined if we recovered files with Golden Retriever (this.#onRestored)
         this.assembly ?? (await this.#createAssembly(fileIDs, assemblyOptions))
@@ -1006,6 +1038,7 @@ export default class Transloadit<
     this.uppy.on('restored', this.#onRestored)
 
     this.setPluginState({
+      assemblyStatus: undefined,
       // Contains file data from Transloadit, indexed by their Transloadit-assigned ID.
       files: {},
       // Contains result data from Transloadit.
